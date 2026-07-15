@@ -20,3 +20,4 @@ def test_openai_v1_agent_uses_direct_model_endpoint() -> None:
     assert "ResponsesHostServer" in source
     assert "FoundryChatClient" not in source
     assert "FOUNDRY_PROJECT_ENDPOINT" not in source
+    assert '.endswith("/openai/v1")' in source

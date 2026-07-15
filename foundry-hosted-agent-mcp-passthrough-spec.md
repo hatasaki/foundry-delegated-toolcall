@@ -730,7 +730,7 @@ await ResponsesHostServer(agent).run_async()
 設計上の制約:
 
 - model client は `FOUNDRY_PROJECT_ENDPOINT` や `FoundryChatClient` を使用しない。
-- `OPENAI_V1_MODEL_ENDPOINT` は HTTPS かつ `/openai/v1/` で終わる full endpoint。
+- `OPENAI_V1_MODEL_ENDPOINT` は HTTPS かつ `/openai/v1/` で終わる full endpoint。API Management などの path prefix を含めてもよい。
 - `model` には model family 名ではなく target account の deployment 名を渡す。
 - target deployment は OpenAI Responses API をサポートする必要がある。
 - model API key は使用しない。Hosted Agent runtime identity から `https://ai.azure.com/.default` token を取得する。
@@ -1078,8 +1078,10 @@ Optional OpenAI v1 Agent も匿名化済み実環境で検証した。
 - 別 Foundry account の OpenAI v1 Responses API から model 応答を取得。
 - runtime identity に target account scope の `Cognitive Services User` を付与。
 - 第2 Agent 用 OAuth consent 後、共通 Toolbox の `mcpconn___who_am_i` が delegated identity で成功。
+- model endpoint を path prefix 付き API Management gateway に変更後、version 2 が `active`。
+- gateway 経由の model-only 応答と共通 Toolbox の delegated `mcpconn___who_am_i` がともに成功。
 
-別 account の実 endpoint、deployment、resource ID、runtime principal は公開記録に含めない。
+別 account と gateway の実 endpoint、deployment、resource ID、runtime principal は公開記録に含めない。
 
 `UserEntraToken` 接続で発生した `obotoken` の `Audience for incoming token is incorrect` は、この Custom OAuth2 connection では発生しなかった。
 

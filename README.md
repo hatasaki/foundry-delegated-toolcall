@@ -140,6 +140,7 @@ SSE 出力中の `oauth_consent_request.consent_link` をブラウザーで開�
 同一 Entra tenant 内の target account を指定し、`.env` で次を有効化します。
 
 Target deployment は OpenAI Responses API をサポートしている必要があります。
+`OPENAI_V1_MODEL_ENDPOINT` は `/openai/v1/` で終わる full endpoint とし、API Management などの path prefix を含めることもできます。
 
 ```dotenv
 DEPLOY_OPENAI_V1_HOSTED_AGENT=true
@@ -211,8 +212,10 @@ Optional OpenAI v1 Agent も匿名化済み実環境で検証済みです。
 - 別 Foundry account の OpenAI v1 Responses API から model 応答を取得
 - runtime identity に target account scope の `Cognitive Services User` を付与
 - 第2 Agent 用 OAuth consent 後、共通 Toolbox の `mcpconn.who_am_i` が delegated identity で成功
+- model endpoint を path prefix 付き API Management gateway に変更後、version 2 が `active`
+- gateway 経由の model-only 応答と共通 Toolbox の delegated `who_am_i` がともに成功
 
-別 account の実 endpoint、deployment、resource ID、runtime principal は公開記録に含めません。
+別 account と gateway の実 endpoint、deployment、resource ID、runtime principal は公開記録に含めません。
 
 `UserEntraToken` 方式で発生した `Audience for incoming token is incorrect` は、この Custom OAuth 経路では発生せず、consent と委任ツール実行の両方が完了しました。
 

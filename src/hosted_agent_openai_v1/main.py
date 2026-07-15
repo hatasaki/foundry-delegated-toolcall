@@ -25,7 +25,7 @@ def _openai_v1_endpoint() -> str:
         or parsed.password
         or parsed.query
         or parsed.fragment
-        or parsed.path.rstrip("/") != "/openai/v1"
+        or not parsed.path.rstrip("/").endswith("/openai/v1")
     ):
         raise ValueError(
             "OPENAI_V1_MODEL_ENDPOINT must be an HTTPS URL ending in /openai/v1/"

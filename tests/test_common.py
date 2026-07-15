@@ -56,6 +56,9 @@ def test_normalize_openai_v1_endpoint() -> None:
     assert normalize_openai_v1_endpoint(
         "https://models.example.com/openai/v1"
     ) == "https://models.example.com/openai/v1/"
+    assert normalize_openai_v1_endpoint(
+        "https://gateway.example.com/foundry/openai/v1"
+    ) == "https://gateway.example.com/foundry/openai/v1/"
 
 
 @pytest.mark.parametrize(
