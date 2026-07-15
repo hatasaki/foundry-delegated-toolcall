@@ -5,8 +5,11 @@ import zipfile
 from io import BytesIO
 from pathlib import Path
 
+import postdeploy
 from postdeploy import (
     _deterministic_agent_zip,
+    _ensure_cognitive_services_user_role_assignment,
+    _extract_instance_principal_id,
     _extract_version,
     _toolbox_version_matches,
 )
@@ -27,6 +30,44 @@ def test_agent_zip_is_flat_and_deterministic(tmp_path: Path) -> None:
 def test_extract_agent_version_from_envelope() -> None:
     assert _extract_version({"versions": {"latest": {"version": "7"}}}) == "7"
     assert _extract_version({"version": "8"}) == "8"
+
+
+def test_extract_agent_instance_principal_from_envelope() -> None:
+    payload = {
+        "versions": {
+            "latest": {
+                "instance_identity": {"principal_id": "agent-principal-id"}
+            }
+        }
+    }
+    assert _extract_instance_principal_id(payload) == "agent-principal-id"
+
+
+def test_cognitive_services_user_role_assignment_targets_model_account(monkeypatch) -> None:
+    requests = []
+
+    def fake_arm_request(method, url, *, body=None, allowed_statuses=()):
+        requests.append({"method": method, "url": url, "body": body})
+        return 201, {}
+
+    monkeypatch.setattr(postdeploy, "arm_request", fake_arm_request)
+    account_id = (
+        "/subscriptions/target-subscription/resourceGroups/model-rg/providers/"
+        "Microsoft.CognitiveServices/accounts/model-account"
+    )
+
+    _ensure_cognitive_services_user_role_assignment(account_id, "agent-principal-id")
+
+    request = requests[0]
+    assert request["method"] == "PUT"
+    assert request["url"].startswith(
+        f"https://management.azure.com{account_id}/providers/"
+        "Microsoft.Authorization/roleAssignments/"
+    )
+    assert request["body"]["properties"]["principalId"] == "agent-principal-id"
+    assert request["body"]["properties"]["roleDefinitionId"].endswith(
+        "/a97b65f3-24c7-4388-baec-2e87135dc908"
+    )
 
 
 def test_toolbox_definition_match_accepts_full_connection_id() -> None:

@@ -11,6 +11,7 @@ PUBLIC_CONFIGURATION_FILES = (
     ROOT / "README.md",
     ROOT / "foundry-hosted-agent-mcp-passthrough-spec.md",
     ROOT / "src" / "hosted_agent" / ".env.example",
+    ROOT / "src" / "hosted_agent_openai_v1" / ".env.example",
     ROOT / "src" / "mcp_server" / "local.settings.json.example",
 )
 
@@ -34,6 +35,10 @@ FORBIDDEN_PUBLIC_PATTERNS = {
     ),
     "concrete Function endpoint": re.compile(
         r"https://(?!<function>)[A-Za-z0-9.-]+\.azurewebsites\.net",
+        re.IGNORECASE,
+    ),
+    "concrete OpenAI v1 endpoint": re.compile(
+        r"https://(?!<target-account>)[A-Za-z0-9.-]+\.openai\.azure\.com/openai/v1/",
         re.IGNORECASE,
     ),
     "concrete consent redirect": re.compile(

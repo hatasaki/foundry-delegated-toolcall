@@ -5,15 +5,19 @@ from __future__ import annotations
 import os
 import re
 import time
+import urllib.parse
 
 from common import (
     ARM_ROOT,
     AutomationError,
     arm_request,
+    bool_env,
+    cognitive_services_account_subscription_id,
     env,
     get_access_token,
     log,
     main_guard,
+    normalize_openai_v1_endpoint,
     optional_env,
     parse_foundry_project_endpoint,
     require_command_version,
@@ -81,9 +85,11 @@ def action() -> None:
         "MCP_SCOPE_NAME": "access_as_user",
         "MCP_CONNECTION_NAME": "mcpconn",
         "HOSTED_AGENT_NAME": "mcp-passthrough-agent",
+        "OPENAI_V1_HOSTED_AGENT_NAME": "mcp-openai-v1-agent",
         "TOOLBOX_NAME": "agent-tools",
         "HOSTED_AGENT_RUNTIME": "python_3_13",
         "HOSTED_AGENT_RESPONSES_PROTOCOL_VERSION": "2.0.0",
+        "DEPLOY_OPENAI_V1_HOSTED_AGENT": "false",
     }
     resolved = {name: set_default(name, value) for name, value in defaults.items()}
 
@@ -92,6 +98,7 @@ def action() -> None:
         "MCP_OAUTH_CLIENT_APP_NAME",
         "MCP_SCOPE_NAME",
         "HOSTED_AGENT_NAME",
+        "OPENAI_V1_HOSTED_AGENT_NAME",
         "TOOLBOX_NAME",
     ):
         validate_resource_name(resolved[name], name)
@@ -99,6 +106,27 @@ def action() -> None:
         raise AutomationError(
             "MCP_CONNECTION_NAME must be 3-33 characters and contain only "
             "letters, digits, underscores, or hyphens"
+        )
+
+    if bool_env("DEPLOY_OPENAI_V1_HOSTED_AGENT"):
+        openai_v1_endpoint = normalize_openai_v1_endpoint(
+            env("OPENAI_V1_MODEL_ENDPOINT")
+        )
+        model_deployment = env("OPENAI_V1_MODEL_DEPLOYMENT_NAME")
+        validate_resource_name(
+            model_deployment,
+            "OPENAI_V1_MODEL_DEPLOYMENT_NAME",
+        )
+        model_account_id = env("OPENAI_V1_MODEL_ACCOUNT_RESOURCE_ID").rstrip("/")
+        cognitive_services_account_subscription_id(model_account_id)
+        model_account_url = f"{ARM_ROOT}{model_account_id}?api-version=2025-06-01"
+        arm_request("GET", model_account_url, allowed_statuses=(200,))
+        if openai_v1_endpoint != env("OPENAI_V1_MODEL_ENDPOINT"):
+            set_azd_env("OPENAI_V1_MODEL_ENDPOINT", openai_v1_endpoint)
+        log(
+            "Validated cross-account OpenAI v1 model configuration: "
+            f"host={urllib.parse.urlparse(openai_v1_endpoint).hostname}, "
+            f"model={model_deployment}"
         )
 
     # Acquiring the data-plane token catches tenant/session issues before ARM deployment.

@@ -24,6 +24,7 @@
 | Function 認証 | Easy Auth `Return401` で全 request を認証し、各 tool で `tid` / `scp` / `oid` を再検証 |
 | 匿名アクセス | なし。`initialize`、`tools/list`、`tools/call` を含む全 MCP request が認証必須 |
 | Hosted Agent | Microsoft Agent Framework、`FoundryToolbox`、`ResponsesHostServer` |
+| Optional model client | 別 Foundry account の OpenAI v1 endpoint を使う `OpenAIChatClient` |
 | Agent runtime | `python_3_13` / Responses protocol `2.0.0` |
 | Agent deployment | deterministic source ZIP + Foundry REST multipart upload + `remote_build` |
 | Foundry project | 既存 project と既存 model deployment を使用 |
@@ -146,10 +147,15 @@ foundry_delegated_toolcall/
 │  │  ├─ requirements.txt
 │  │  ├─ local.settings.json.example
 │  │  └─ .funcignore
-│  └─ hosted_agent/
-│     ├─ main.py
+│  ├─ hosted_agent/
+│  │  ├─ main.py
+│  │  ├─ requirements.txt
+│  │  ├─ agent.yaml             # 参照用。deploy hook が REST metadata を生成
+│  │  └─ .env.example
+│  └─ hosted_agent_openai_v1/
+│     ├─ main.py                # 別 account の OpenAI v1 endpoint を直接利用
 │     ├─ requirements.txt
-│     ├─ agent.yaml             # 参照用。deploy hook が REST metadata を生成
+│     ├─ agent.yaml
 │     └─ .env.example
 │
 ├─ toolbox/
@@ -160,6 +166,8 @@ foundry_delegated_toolcall/
 │  ├─ test_auth.py
 │  ├─ test_common.py
 │  ├─ test_function_app.py
+│  ├─ test_openai_v1_agent.py
+│  ├─ test_public_release.py
 │  ├─ test_postprovision.py
 │  └─ test_postdeploy.py
 │
@@ -192,6 +200,7 @@ foundry_delegated_toolcall/
 | Azure resource group | `Contributor` |
 | Storage RBAC assignment | `User Access Administrator` または `Owner` |
 | Existing Foundry project | `Foundry Project Manager` |
+| Optional target model account | hosting project と同一 Entra tenant。deploy 実行者は `Owner` または `User Access Administrator` |
 | Microsoft Entra | App 作成、service principal、delegated grant、admin consent が可能な管理者 |
 | End user | 同一 tenant の `Foundry Agent Consumer` 以上 |
 
@@ -223,6 +232,8 @@ OAuth identity passthrough は Foundry project と利用者が同一 Entra tenan
 | `MCP_CONNECTION_NAME` | `mcpconn` |
 | `TOOLBOX_NAME` | `agent-tools` |
 | `HOSTED_AGENT_NAME` | `mcp-passthrough-agent` |
+| `DEPLOY_OPENAI_V1_HOSTED_AGENT` | `false` |
+| `OPENAI_V1_HOSTED_AGENT_NAME` | `mcp-openai-v1-agent` |
 | `HOSTED_AGENT_RUNTIME` | `python_3_13` |
 | `HOSTED_AGENT_RESPONSES_PROTOCOL_VERSION` | `2.0.0` |
 | `HOSTED_AGENT_CPU` | `1` |
@@ -238,6 +249,9 @@ OAuth identity passthrough は Foundry project と利用者が同一 Entra tenan
 | `MCP_API_APP_CLIENT_ID` | 既存 App A を client ID で再利用する場合 |
 | `MCP_OAUTH_CLIENT_ID` | 既存 App B を client ID で再利用する場合 |
 | `FORCE_RECREATE_MCP_CONNECTION=true` | connection と App B credential を明示的に再作成する場合 |
+| `OPENAI_V1_MODEL_ENDPOINT` | 第2 Agent が直接使う `https://<target-account>.openai.azure.com/openai/v1/` |
+| `OPENAI_V1_MODEL_DEPLOYMENT_NAME` | target account の model deployment 名 |
+| `OPENAI_V1_MODEL_ACCOUNT_RESOURCE_ID` | target `Microsoft.CognitiveServices/accounts` resource ID。RBAC scope に使用 |
 
 `MCP_CONNECTION_NAME` は 3～33 文字で、英数字、`_`、`-` のみを使用する。
 
@@ -275,6 +289,9 @@ OAuth identity passthrough は Foundry project と利用者が同一 Entra tenan
 | `TOOLBOX_ENDPOINT` | versioned Toolbox MCP endpoint |
 | `HOSTED_AGENT_VERSION` | active になった Agent version |
 | `HOSTED_AGENT_ENDPOINT` | Hosted Agent Responses endpoint |
+| `OPENAI_V1_HOSTED_AGENT_VERSION` | 有効時の第2 Agent version |
+| `OPENAI_V1_HOSTED_AGENT_ENDPOINT` | 有効時の第2 Agent Responses endpoint |
+| `OPENAI_V1_HOSTED_AGENT_PRINCIPAL_ID` | target model account に RBAC を付与した runtime identity |
 
 `CLIENT_SECRET` を含む名前は `set_azd_env()` が拒否する。App B secret 用の azd 変数は存在しない。
 
@@ -686,6 +703,50 @@ Foundry source-code deployment は content-addressable versioning を使用す�
 
 ローカルで `python main.py` を実行しても Foundry Gateway の user context と call ID は付与されない。Custom OAuth passthrough の E2E はデプロイ済み Hosted Agent endpoint から検証する。
 
+### 10.7 Optional OpenAI v1 Hosted Agent
+
+`DEPLOY_OPENAI_V1_HOSTED_AGENT=true` の場合、[src/hosted_agent_openai_v1/main.py](src/hosted_agent_openai_v1/main.py) を別 Hosted Agent として配置する。この Agent と primary Agent の差分は model client のみで、同じ Toolbox と Custom OAuth passthrough を使用する。
+
+```python
+credential = DefaultAzureCredential()
+model_token_provider = get_bearer_token_provider(
+  credential,
+  "https://ai.azure.com/.default",
+)
+toolbox = FoundryToolbox(credential)
+client = OpenAIChatClient(
+  model=os.environ["OPENAI_V1_MODEL_DEPLOYMENT_NAME"],
+  base_url=os.environ["OPENAI_V1_MODEL_ENDPOINT"],
+  credential=model_token_provider,
+)
+agent = Agent(
+  client=client,
+  tools=toolbox,
+  default_options={"store": False},
+)
+await ResponsesHostServer(agent).run_async()
+```
+
+設計上の制約:
+
+- model client は `FOUNDRY_PROJECT_ENDPOINT` や `FoundryChatClient` を使用しない。
+- `OPENAI_V1_MODEL_ENDPOINT` は HTTPS かつ `/openai/v1/` で終わる full endpoint。
+- `model` には model family 名ではなく target account の deployment 名を渡す。
+- target deployment は OpenAI Responses API をサポートする必要がある。
+- model API key は使用しない。Hosted Agent runtime identity から `https://ai.azure.com/.default` token を取得する。
+- target model account は hosting project と同一 Entra tenant に置く。
+- postdeploy は Agent が `active` になった後、`instance_identity.principal_id` に target account scope の `Cognitive Services User` を付与する。
+- role assignment には target account で `Microsoft.Authorization/roleAssignments/write` が必要で、反映に数分かかる場合がある。
+
+第2 Agent の source ZIP も `main.py` と `requirements.txt` の deterministic flat ZIP で、Python 3.13 `remote_build` を使用する。依存関係は次のとおり。
+
+```text
+agent-framework-openai>=1.10.1,<2
+agent-framework-foundry-hosting>=1.0.0a260630
+azure-identity>=1.23,<2
+python-dotenv>=1.1,<2
+```
+
 ---
 
 ## 11. API version 管理
@@ -741,8 +802,8 @@ Function App settings と Easy Auth の ARM API は `2024-04-01` を使用する
   - ARM で `who_am_i` と `echo_as_user` の trigger index を確認。
   - 匿名 `initialize` が HTTP 401 になることを確認。
    - Toolbox を作成または再利用。
-   - Hosted Agent source ZIP を配置。
-   - Agent version が `active` になるまで待機。
+  - Primary Hosted Agent source ZIP を配置し、`active` まで待機。
+  - 有効時は OpenAI v1 Hosted Agent を配置し、target model account の `Cognitive Services User` を runtime identity に付与。
 
 個別復旧時は次を実行できる。
 
@@ -780,6 +841,16 @@ azd env set --file .env
 
 `.env` と `.azure/` は `.gitignore` で除外する。`FOUNDRY_PROJECT_RESOURCE_ID` は endpoint から自動解決できない場合のみ `.env` で指定する。App ID、object ID、scope ID、redirect URI、connection ID、Toolbox endpoint、Hosted Agent endpoint、Application Insights connection string は Bicep/hooks が生成するため、公開用 `.env.example` に実値を記録しない。
 
+第2 Agent を有効化する場合は `.env` の optional block を設定する。
+
+```dotenv
+DEPLOY_OPENAI_V1_HOSTED_AGENT=true
+OPENAI_V1_HOSTED_AGENT_NAME=mcp-openai-v1-agent
+OPENAI_V1_MODEL_ENDPOINT=https://<target-account>.openai.azure.com/openai/v1/
+OPENAI_V1_MODEL_DEPLOYMENT_NAME=<target-model-deployment-name>
+OPENAI_V1_MODEL_ACCOUNT_RESOURCE_ID=/subscriptions/<target-subscription-id>/resourceGroups/<target-resource-group>/providers/Microsoft.CognitiveServices/accounts/<target-account>
+```
+
 ### 13.3 一括実行
 
 ```powershell
@@ -811,11 +882,11 @@ az bicep build --file infra/main.bicep --stdout | Out-Null
 
 2026-07-15 時点:
 
-- pytest: **24 tests pass**
+- pytest: **32 tests pass**
 - Ruff: pass
 - Bicep build: pass
 
-Unit tests は principal decode、MCPToolContext transport header、tenant/scope/oid validation、実 `mcpToolTrigger` binding schema、Easy Auth `Return401` / App B allow-list / PRM、secret persistence guard、OAuth2 connection match、Toolbox match、deterministic Agent ZIP、および公開設定ファイルの固有情報 guard を含む。
+Unit tests は principal decode、MCPToolContext transport header、tenant/scope/oid validation、実 `mcpToolTrigger` binding schema、Easy Auth `Return401` / App B allow-list / PRM、secret persistence guard、OAuth2 connection match、Toolbox match、deterministic Agent ZIP、OpenAI v1 endpoint/account ID validation、Agent identity RBAC、および公開設定ファイルの固有情報 guard を含む。
 
 ### 14.2 Function trigger indexing
 
@@ -1001,6 +1072,8 @@ azd ai agent invoke `
 }
 ```
 
+Optional OpenAI v1 Agent は source import、Python 3.13 Linux dependency resolution、endpoint/resource ID validation、deployment metadata、target account RBAC を自動テストした。別 account の実 endpoint と model deployment は利用者入力のため、この匿名化済み記録に第2 Agent の live E2E 値は含めない。
+
 `UserEntraToken` 接続で発生した `obotoken` の `Audience for incoming token is incorrect` は、この Custom OAuth2 connection では発生しなかった。
 
 ---
@@ -1134,6 +1207,8 @@ azd ai agent invoke `
 - Function ingress は Foundry から到達可能な public HTTPS endpoint。private Foundry networking は本アセットの対象外。
 - Hosted Agent source deployment、Toolbox、関連 API は Preview/Beta で、schema/API version が変更され得る。
 - Agent `remote_build` は Foundry 側の package restore に依存する。
+- Optional OpenAI v1 Agent は target model account と同一 Entra tenant に限定する。別 tenant の service principal/RBAC provisioning は対象外。
+- Optional OpenAI v1 Agent は API key fallback を持たないため、target RBAC または Entra token 取得に失敗すると model call は fail closed する。
 - App B は client secret を使用する。certificate credential は未実装。
 - `azd down` は Foundry/Entra の外部 resources を削除しない。
 - 別ユーザーによる per-user isolation と長時間経過後の refresh は設計上対応しているが、2026-07-15 の記録は1ユーザーによる consent と直後の tool call の検証である。
@@ -1144,6 +1219,8 @@ azd ai agent invoke `
 
 - [Set up authentication for MCP tools](https://learn.microsoft.com/azure/foundry/agents/how-to/mcp-authentication)
 - [Deploy a Hosted Agent from source code](https://learn.microsoft.com/azure/foundry/agents/how-to/deploy-hosted-agent-code)
+- [Agent Framework OpenAI provider](https://learn.microsoft.com/agent-framework/agents/providers/openai)
+- [Foundry Models keyless authentication](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/configure-entra-id)
 - [Foundry Toolbox](https://learn.microsoft.com/azure/foundry/agents/how-to/tools/toolbox)
 - [Azure Functions MCP bindings](https://learn.microsoft.com/azure/azure-functions/functions-bindings-mcp)
 - [Azure Functions MCP tool trigger](https://learn.microsoft.com/azure/azure-functions/functions-bindings-mcp-tool-trigger)

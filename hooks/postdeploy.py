@@ -23,11 +23,14 @@ from common import (
     AutomationError,
     HttpResponseError,
     arm_request,
+    bool_env,
+    cognitive_services_account_subscription_id,
     env,
     foundry_request,
     get_access_token,
     log,
     main_guard,
+    normalize_openai_v1_endpoint,
     optional_env,
     project_data_url,
     quote_segment,
@@ -35,8 +38,11 @@ from common import (
     run,
     run_json,
     set_azd_env,
+    unset_azd_env,
     warn,
 )
+
+_COGNITIVE_SERVICES_USER_ROLE_ID = "a97b65f3-24c7-4388-baec-2e87135dc908"
 
 
 def _wait_for_function() -> None:
@@ -298,16 +304,80 @@ def _extract_version(payload: Any) -> str:
     return ""
 
 
-def _deploy_agent(toolbox_endpoint: str) -> tuple[str, str]:
+def _extract_instance_principal_id(payload: Any) -> str:
+    """Return the runtime identity principal ID from an agent response."""
+
+    if not isinstance(payload, dict):
+        return ""
+    identity = payload.get("instance_identity")
+    if isinstance(identity, dict):
+        principal_id = identity.get("principal_id") or identity.get("principalId")
+        if isinstance(principal_id, str) and principal_id:
+            return principal_id
+    for value in payload.values():
+        principal_id = _extract_instance_principal_id(value)
+        if principal_id:
+            return principal_id
+    return ""
+
+
+def _ensure_cognitive_services_user_role_assignment(
+    model_account_resource_id: str,
+    principal_id: str,
+) -> None:
+    """Grant the Hosted Agent identity inference access on the target account."""
+
+    scope = model_account_resource_id.rstrip("/")
+    subscription_id = cognitive_services_account_subscription_id(scope)
+    role_definition_id = (
+        f"/subscriptions/{subscription_id}/providers/Microsoft.Authorization/"
+        f"roleDefinitions/{_COGNITIVE_SERVICES_USER_ROLE_ID}"
+    )
+    assignment_id = str(
+        uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"{scope.lower()}|{principal_id.lower()}|{role_definition_id.lower()}",
+        )
+    )
+    assignment_url = (
+        f"{ARM_ROOT}{scope}/providers/Microsoft.Authorization/roleAssignments/"
+        f"{assignment_id}?api-version=2022-04-01"
+    )
+    try:
+        arm_request(
+            "PUT",
+            assignment_url,
+            body={
+                "properties": {
+                    "principalId": principal_id,
+                    "principalType": "ServicePrincipal",
+                    "roleDefinitionId": role_definition_id,
+                }
+            },
+            allowed_statuses=(200, 201),
+        )
+    except HttpResponseError as exc:
+        if exc.status != 409:
+            raise
+    log("Granted Cognitive Services User to the OpenAI v1 Hosted Agent identity")
+
+
+def _deploy_agent(
+    *,
+    toolbox_endpoint: str,
+    agent_name: str,
+    source_dir_name: str,
+    description: str,
+    environment_variables: dict[str, str],
+) -> tuple[str, str, dict[str, Any]]:
     project_endpoint = env("FOUNDRY_PROJECT_ENDPOINT")
-    agent_name = env("HOSTED_AGENT_NAME")
-    source_dir = Path(__file__).resolve().parents[1] / "src" / "hosted_agent"
+    source_dir = Path(__file__).resolve().parents[1] / "src" / source_dir_name
     code = _deterministic_agent_zip(source_dir)
     code_sha = hashlib.sha256(code).hexdigest()
     protocol_version = env("HOSTED_AGENT_RESPONSES_PROTOCOL_VERSION", "2.0.0")
     runtime = env("HOSTED_AGENT_RUNTIME", "python_3_13")
     metadata = {
-        "description": "Hosted Agent using a custom OAuth Azure Functions MCP Toolbox",
+        "description": description,
         "definition": {
             "kind": "hosted",
             "protocol_versions": [
@@ -321,7 +391,7 @@ def _deploy_agent(toolbox_endpoint: str) -> tuple[str, str]:
                 "dependency_resolution": "remote_build",
             },
             "environment_variables": {
-                "AZURE_AI_MODEL_DEPLOYMENT_NAME": env("AZURE_AI_MODEL_DEPLOYMENT_NAME"),
+                **environment_variables,
                 "TOOLBOX_ENDPOINT": toolbox_endpoint,
             },
         },
@@ -404,7 +474,7 @@ def _deploy_agent(toolbox_endpoint: str) -> tuple[str, str]:
                 f"?api-version={FOUNDRY_API_VERSION}",
             )
             log(f"Hosted Agent '{agent_name}' version {version} is active")
-            return version, endpoint_url
+            return version, endpoint_url, details
         if provisioning_status == "failed":
             error_json = json.dumps(details.get("error"), ensure_ascii=False)
             raise AutomationError(
@@ -422,9 +492,56 @@ def action() -> None:
     set_azd_env("TOOLBOX_VERSION", toolbox_version)
     set_azd_env("TOOLBOX_ENDPOINT", toolbox_endpoint)
 
-    agent_version, agent_endpoint = _deploy_agent(toolbox_endpoint)
+    agent_version, agent_endpoint, _ = _deploy_agent(
+        toolbox_endpoint=toolbox_endpoint,
+        agent_name=env("HOSTED_AGENT_NAME"),
+        source_dir_name="hosted_agent",
+        description="Hosted Agent using a custom OAuth Azure Functions MCP Toolbox",
+        environment_variables={
+            "AZURE_AI_MODEL_DEPLOYMENT_NAME": env("AZURE_AI_MODEL_DEPLOYMENT_NAME"),
+        },
+    )
     set_azd_env("HOSTED_AGENT_VERSION", agent_version)
     set_azd_env("HOSTED_AGENT_ENDPOINT", agent_endpoint)
+
+    if bool_env("DEPLOY_OPENAI_V1_HOSTED_AGENT"):
+        openai_v1_version, openai_v1_endpoint, details = _deploy_agent(
+            toolbox_endpoint=toolbox_endpoint,
+            agent_name=env("OPENAI_V1_HOSTED_AGENT_NAME"),
+            source_dir_name="hosted_agent_openai_v1",
+            description=(
+                "Hosted Agent using a cross-account Azure OpenAI v1 model "
+                "and a custom OAuth Azure Functions MCP Toolbox"
+            ),
+            environment_variables={
+                "OPENAI_V1_MODEL_ENDPOINT": normalize_openai_v1_endpoint(
+                    env("OPENAI_V1_MODEL_ENDPOINT")
+                ),
+                "OPENAI_V1_MODEL_DEPLOYMENT_NAME": env(
+                    "OPENAI_V1_MODEL_DEPLOYMENT_NAME"
+                ),
+            },
+        )
+        principal_id = _extract_instance_principal_id(details)
+        if not principal_id:
+            raise AutomationError(
+                "Foundry did not return an instance identity for the OpenAI v1 Hosted Agent"
+            )
+        _ensure_cognitive_services_user_role_assignment(
+            env("OPENAI_V1_MODEL_ACCOUNT_RESOURCE_ID"),
+            principal_id,
+        )
+        set_azd_env("OPENAI_V1_HOSTED_AGENT_VERSION", openai_v1_version)
+        set_azd_env("OPENAI_V1_HOSTED_AGENT_ENDPOINT", openai_v1_endpoint)
+        set_azd_env("OPENAI_V1_HOSTED_AGENT_PRINCIPAL_ID", principal_id)
+    else:
+        for obsolete in (
+            "OPENAI_V1_HOSTED_AGENT_VERSION",
+            "OPENAI_V1_HOSTED_AGENT_ENDPOINT",
+            "OPENAI_V1_HOSTED_AGENT_PRINCIPAL_ID",
+        ):
+            unset_azd_env(obsolete)
+
     log("Toolbox and Hosted Agent deployment completed")
 
 

@@ -8,6 +8,7 @@
 - `authType=OAuth2` の Foundry Custom OAuth Identity Passthrough 接続
 - MCP 接続を公開する Foundry Toolbox
 - Microsoft Agent Framework Hosted Agent（Source Code ZIP / remote build）
+- 任意の第2 Hosted Agent: 別 Foundry account の model を OpenAI v1 endpoint から直接利用
 - Shared Key を使わない Function storage UAMI、VNet integration、Storage private endpoints
 
 設計原本は [foundry-hosted-agent-mcp-passthrough-spec.md](foundry-hosted-agent-mcp-passthrough-spec.md) です。
@@ -64,6 +65,7 @@ azd extension install microsoft.foundry
 | Azure RG | `Contributor` |
 | Storage RBAC 作成 | `User Access Administrator` または `Owner` |
 | Foundry project | `Foundry Project Manager` |
+| 第2 Agent の target model account | 同一 Entra tenant。deploy 実行者は `Owner` または `User Access Administrator` |
 | Microsoft Entra | App 作成、delegated grant、admin consent が可能な管理者 |
 | エンドユーザー | 同一 tenant の `Foundry Agent Consumer` 以上 |
 
@@ -112,7 +114,8 @@ azd env set FORCE_RECREATE_MCP_CONNECTION false
 7. Easy Auth を `Return401`、MCP audience、OAuth client allow-list、PRM scope で構成します。
 8. Linux Python 3.13 dependencies をローカル bundle して Flex Function へ配置します。
 9. Toolbox を connection attachment から作成します。
-10. Hosted Agent の deterministic ZIP を配置し、`active` まで待機します。
+10. Primary Hosted Agent の deterministic ZIP を配置し、`active` まで待機します。
+11. 有効時は OpenAI v1 Hosted Agent を配置し、その identity に target model account の `Cognitive Services User` を付与します。
 
 ## 初回同意と再送
 
@@ -129,6 +132,37 @@ azd ai agent invoke `
 ```
 
 SSE 出力中の `oauth_consent_request.consent_link` をブラウザーで開き、サインインと同意を完了します。その後、同じユーザーで Agent を再呼び出します。`offline_access` により以降は自動更新されます。
+
+## 別 Foundry account の OpenAI v1 model を使う第2 Agent
+
+[src/hosted_agent_openai_v1/main.py](src/hosted_agent_openai_v1/main.py) は、hosting project の `FOUNDRY_PROJECT_ENDPOINT` を model client に使用しません。`OpenAIChatClient` の `base_url` に別 account の full OpenAI v1 endpoint、`model` にその account の deployment 名を指定します。Toolbox は primary Agent と共通です。
+
+同一 Entra tenant 内の target account を指定し、`.env` で次を有効化します。
+
+Target deployment は OpenAI Responses API をサポートしている必要があります。
+
+```dotenv
+DEPLOY_OPENAI_V1_HOSTED_AGENT=true
+OPENAI_V1_HOSTED_AGENT_NAME=mcp-openai-v1-agent
+OPENAI_V1_MODEL_ENDPOINT=https://<target-account>.openai.azure.com/openai/v1/
+OPENAI_V1_MODEL_DEPLOYMENT_NAME=<target-model-deployment-name>
+OPENAI_V1_MODEL_ACCOUNT_RESOURCE_ID=/subscriptions/<target-subscription-id>/resourceGroups/<target-resource-group>/providers/Microsoft.CognitiveServices/accounts/<target-account>
+```
+
+```powershell
+azd env set --file .env
+azd up
+$OpenAIV1AgentEndpoint = (azd env get-value OPENAI_V1_HOSTED_AGENT_ENDPOINT).Trim()
+```
+
+認証と RBAC:
+
+- model token: Hosted Agent managed identity + `https://ai.azure.com/.default`
+- target scope: `OPENAI_V1_MODEL_ACCOUNT_RESOURCE_ID`
+- role: `Cognitive Services User`（postdeploy が自動付与）
+- model API key: 使用しない
+
+Azure role assignment の反映には数分かかる場合があります。第2 Agent の設定値を省略したい場合は `DEPLOY_OPENAI_V1_HOSTED_AGENT=false` のままにします。
 
 ## ローカル開発
 
@@ -170,6 +204,8 @@ az bicep build --file infra/main.bicep
 - ユーザー同意後、Agent が `mcpconn.who_am_i` を実際に呼び出して正常完了
 - required parameter を持つ `mcpconn.echo_as_user` も trigger 経由で正常完了
 - 委任 identity の `identity_provider`、`tenant_id`、`user_id` が期待値として Function まで到達
+
+Optional OpenAI v1 Agent は source import、Python 3.13 Linux dependency resolution、endpoint/resource ID validation、deployment metadata、target account RBAC を自動テストしています。別 account の実 endpoint と deployment 名は利用者が設定するため、この公開記録には第2 Agent の live E2E 値を含めません。
 
 `UserEntraToken` 方式で発生した `Audience for incoming token is incorrect` は、この Custom OAuth 経路では発生せず、consent と委任ツール実行の両方が完了しました。
 

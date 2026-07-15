@@ -5,6 +5,8 @@ import pytest
 import common
 from common import (
     AutomationError,
+    cognitive_services_account_subscription_id,
+    normalize_openai_v1_endpoint,
     parse_foundry_project_endpoint,
     parse_version,
     set_azd_env,
@@ -48,3 +50,30 @@ def test_unset_azd_env_supports_cli_without_unset(
     unset_azd_env("OBSOLETE")
 
     assert environment_file.read_text(encoding="utf-8") == 'KEEP="yes"\n'
+
+
+def test_normalize_openai_v1_endpoint() -> None:
+    assert normalize_openai_v1_endpoint(
+        "https://models.example.com/openai/v1"
+    ) == "https://models.example.com/openai/v1/"
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "http://models.example.com/openai/v1/",
+        "https://models.example.com/",
+        "https://models.example.com/openai/v1/?api-version=preview",
+    ],
+)
+def test_reject_invalid_openai_v1_endpoint(endpoint: str) -> None:
+    with pytest.raises(AutomationError, match="OPENAI_V1_MODEL_ENDPOINT"):
+        normalize_openai_v1_endpoint(endpoint)
+
+
+def test_parse_cognitive_services_account_resource_id() -> None:
+    resource_id = (
+        "/subscriptions/target-subscription/resourceGroups/model-rg/providers/"
+        "Microsoft.CognitiveServices/accounts/model-account"
+    )
+    assert cognitive_services_account_subscription_id(resource_id) == "target-subscription"

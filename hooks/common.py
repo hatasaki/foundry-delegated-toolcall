@@ -433,6 +433,45 @@ def project_data_url(endpoint: str, relative_path: str) -> str:
     return f"{endpoint.rstrip('/')}/{relative_path.lstrip('/')}"
 
 
+def normalize_openai_v1_endpoint(endpoint: str) -> str:
+    """Validate and normalize a full Azure OpenAI v1 endpoint."""
+
+    parsed = urllib.parse.urlparse(endpoint.strip())
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+        or parsed.path.rstrip("/") != "/openai/v1"
+    ):
+        raise AutomationError(
+            "OPENAI_V1_MODEL_ENDPOINT must be an HTTPS URL ending in /openai/v1/"
+        )
+    return endpoint.strip().rstrip("/") + "/"
+
+
+def cognitive_services_account_subscription_id(resource_id: str) -> str:
+    """Validate a Cognitive Services account resource ID and return its subscription."""
+
+    segments = [segment for segment in resource_id.strip().strip("/").split("/") if segment]
+    if (
+        len(segments) != 8
+        or segments[0].lower() != "subscriptions"
+        or segments[2].lower() != "resourcegroups"
+        or segments[4].lower() != "providers"
+        or segments[5].lower() != "microsoft.cognitiveservices"
+        or segments[6].lower() != "accounts"
+        or not all((segments[1], segments[3], segments[7]))
+    ):
+        raise AutomationError(
+            "OPENAI_V1_MODEL_ACCOUNT_RESOURCE_ID must identify a "
+            "Microsoft.CognitiveServices/accounts resource"
+        )
+    return segments[1]
+
+
 def validate_resource_name(value: str, name: str, *, max_length: int = 64) -> None:
     if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?", value):
         raise AutomationError(f"{name} contains unsupported characters: {value}")
