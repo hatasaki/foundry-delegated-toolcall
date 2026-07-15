@@ -1,0 +1,5 @@
+# TOOLBOX_NAME is supplied as the resource name by the deployment hook. The
+# referenced project connection uses custom OAuth2 identity passthrough.
+description: Custom OAuth passthrough tools hosted on Azure Functions
+connections:
+  - name: ${MCP_CONNECTION_NAME}

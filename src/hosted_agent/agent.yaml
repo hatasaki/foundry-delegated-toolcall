@@ -1,0 +1,20 @@
+# Reference manifest. The postdeploy hook sends the equivalent definition to
+# the Hosted Agent source-code deployment API; standalone manifests are no
+# longer consumed directly by current Foundry azd extensions.
+name: ${HOSTED_AGENT_NAME}
+kind: hosted
+protocols:
+  - protocol: responses
+    version: ${HOSTED_AGENT_RESPONSES_PROTOCOL_VERSION}
+codeConfiguration:
+  runtime: python_3_13
+  entryPoint:
+    - python
+    - main.py
+  dependencyResolution: remote_build
+environmentVariables:
+  AZURE_AI_MODEL_DEPLOYMENT_NAME: ${AZURE_AI_MODEL_DEPLOYMENT_NAME}
+  TOOLBOX_ENDPOINT: ${TOOLBOX_ENDPOINT}
+resources:
+  cpu: '1'
+  memory: 2Gi

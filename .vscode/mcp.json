@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "local-foundry-delegated-tools": {
+      "type": "http",
+      "url": "http://127.0.0.1:7071/runtime/webhooks/mcp",
+      "headers": {
+        "X-MS-CLIENT-PRINCIPAL": "eyJhdXRoX3R5cCI6ImFhZCIsImNsYWltcyI6W3sidHlwIjoib2lkIiwidmFsIjoiMDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAxIn0seyJ0eXAiOiJwcmVmZXJyZWRfdXNlcm5hbWUiLCJ2YWwiOiJsb2NhbC51c2VyQGV4YW1wbGUuY29tIn0seyJ0eXAiOiJ0aWQiLCJ2YWwiOiIwMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDIifSx7InR5cCI6InNjcCIsInZhbCI6ImFjY2Vzc19hc191c2VyIn1dfQ=="
+      }
+    }
+  }
+}

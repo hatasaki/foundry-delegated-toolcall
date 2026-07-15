@@ -1,0 +1,4 @@
+-r src/mcp_server/requirements.txt
+pytest>=8.3,<9
+ruff>=0.12,<1
+uv>=0.8,<1

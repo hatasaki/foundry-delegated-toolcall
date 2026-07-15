@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/Azure/azure-dev/main/schemas/v1.0/azure.yaml.json
+name: foundry-mcp-passthrough
+metadata:
+  template: foundry-mcp-passthrough@1.0.0
+requiredVersions:
+  azd: '>=1.17.2'
+  extensions:
+    microsoft.foundry: '>=1.0.0-beta.1'
+infra:
+  provider: bicep
+  path: infra
+  module: main
+services:
+  mcp:
+    project: src/mcp_server
+    language: python
+    host: function
+    remoteBuild: false
+hooks:
+  prepackage:
+    posix:
+      shell: sh
+      run: ./hooks/package-function.sh
+      interactive: false
+    windows:
+      shell: pwsh
+      run: ./hooks/package-function.ps1
+      interactive: false
+  preprovision:
+    posix:
+      shell: sh
+      run: ./hooks/preprovision.sh
+      interactive: false
+    windows:
+      shell: pwsh
+      run: ./hooks/preprovision.ps1
+      interactive: false
+  postprovision:
+    posix:
+      shell: sh
+      run: ./hooks/postprovision.sh
+      interactive: false
+    windows:
+      shell: pwsh
+      run: ./hooks/postprovision.ps1
+      interactive: false
+  postdeploy:
+    posix:
+      shell: sh
+      run: ./hooks/deploy-agent.sh
+      interactive: false
+    windows:
+      shell: pwsh
+      run: ./hooks/deploy-agent.ps1
+      interactive: false

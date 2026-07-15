@@ -1,0 +1,31 @@
+# Azure Developer CLI state and local secrets
+.azure/
+.env
+.env.*
+!.env.example
+
+# Azure Functions local settings
+src/mcp_server/local.settings.json
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.python_packages/
+packages/
+
+# Build artifacts
+*.zip
+*.log
+build/
+dist/
+
+# Editors and OS
+.vscode/settings.json
+.DS_Store
+Thumbs.db
