@@ -1072,7 +1072,14 @@ azd ai agent invoke `
 }
 ```
 
-Optional OpenAI v1 Agent は source import、Python 3.13 Linux dependency resolution、endpoint/resource ID validation、deployment metadata、target account RBAC を自動テストした。別 account の実 endpoint と model deployment は利用者入力のため、この匿名化済み記録に第2 Agent の live E2E 値は含めない。
+Optional OpenAI v1 Agent も匿名化済み実環境で検証した。
+
+- 元の hosting project と Toolbox を維持して version 1 が `active`。
+- 別 Foundry account の OpenAI v1 Responses API から model 応答を取得。
+- runtime identity に target account scope の `Cognitive Services User` を付与。
+- 第2 Agent 用 OAuth consent 後、共通 Toolbox の `mcpconn___who_am_i` が delegated identity で成功。
+
+別 account の実 endpoint、deployment、resource ID、runtime principal は公開記録に含めない。
 
 `UserEntraToken` 接続で発生した `obotoken` の `Audience for incoming token is incorrect` は、この Custom OAuth2 connection では発生しなかった。
 

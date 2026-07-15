@@ -205,7 +205,14 @@ az bicep build --file infra/main.bicep
 - required parameter を持つ `mcpconn.echo_as_user` も trigger 経由で正常完了
 - 委任 identity の `identity_provider`、`tenant_id`、`user_id` が期待値として Function まで到達
 
-Optional OpenAI v1 Agent は source import、Python 3.13 Linux dependency resolution、endpoint/resource ID validation、deployment metadata、target account RBAC を自動テストしています。別 account の実 endpoint と deployment 名は利用者が設定するため、この公開記録には第2 Agent の live E2E 値を含めません。
+Optional OpenAI v1 Agent も匿名化済み実環境で検証済みです。
+
+- 元の hosting project と Toolbox を維持して version 1 が `active`
+- 別 Foundry account の OpenAI v1 Responses API から model 応答を取得
+- runtime identity に target account scope の `Cognitive Services User` を付与
+- 第2 Agent 用 OAuth consent 後、共通 Toolbox の `mcpconn.who_am_i` が delegated identity で成功
+
+別 account の実 endpoint、deployment、resource ID、runtime principal は公開記録に含めません。
 
 `UserEntraToken` 方式で発生した `Audience for incoming token is incorrect` は、この Custom OAuth 経路では発生せず、consent と委任ツール実行の両方が完了しました。
 
